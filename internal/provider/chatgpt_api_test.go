@@ -405,6 +405,36 @@ func TestChatGPTAPIBody(t *testing.T) {
 	}
 }
 
+// #10556: Sign in with ChatGPT rejects configuration_update input items.
+// siwcBody drops them, folds the last effort to top-level reasoning.effort,
+// and keeps adjacent user messages unmerged so prompt cache prefixes hold.
+func TestSIWCBodyFoldsConfigurationUpdateWithoutMergingUsers(t *testing.T) {
+	in := `{"model":"gpt-6.3-astra","reasoning":{"effort":"high","summary":"auto"},"input":[` +
+		`{"role":"user","content":"<system-notice>Tool inventory changed</system-notice>"},` +
+		`{"role":"user","content":"fix the bug"},` +
+		`{"type":"configuration_update","reasoning":{"effort":"medium"}},` +
+		`{"type":"configuration_update","reasoning":{"effort":"low"}}` +
+		`]}`
+	var m map[string]any
+	if err := json.Unmarshal(siwcBody([]byte(in)), &m); err != nil {
+		t.Fatal(err)
+	}
+	items, ok := m["input"].([]any)
+	if !ok || len(items) != 2 {
+		t.Fatalf("input = %v, want 2 unmerged user items", m["input"])
+	}
+	for i, want := range []string{"<system-notice>Tool inventory changed</system-notice>", "fix the bug"} {
+		it, _ := items[i].(map[string]any)
+		if it["role"] != "user" || it["content"] != want {
+			t.Errorf("input[%d] = %v, want user %q", i, it, want)
+		}
+	}
+	r, _ := m["reasoning"].(map[string]any)
+	if r["effort"] != "low" || r["summary"] != "auto" {
+		t.Errorf("reasoning = %v, want effort=low summary=auto", r)
+	}
+}
+
 // A ChatGPT sign-in's request names its conversation as a Codex account's
 // does: the client's prompt_cache_key, or one taken from how the
 // conversation starts, in the body and in session-id and thread-id (#933).

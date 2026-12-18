@@ -759,9 +759,25 @@ func siwcBody(body []byte) []byte {
 		m["input"] = []any{map[string]any{"type": "message", "role": "user",
 			"content": []any{map[string]any{"type": "input_text", "text": in}}}}
 	case []any:
+		var foldedEffort string
+		kept := in[:0]
 		for _, it := range in {
 			item, ok := it.(map[string]any)
 			if !ok {
+				kept = append(kept, it)
+				continue
+			}
+			// Sign in with ChatGPT rejects configuration_update input items
+			// with 400 subscription_sharing_unsupported_capability (#10556).
+			// Fold the last effort to top-level reasoning.effort and keep all
+			// other items intact so adjacent user messages stay unmerged for
+			// prompt caching.
+			if item["type"] == "configuration_update" {
+				if r, ok := item["reasoning"].(map[string]any); ok {
+					if e, ok := r["effort"].(string); ok && e != "" {
+						foldedEffort = e
+					}
+				}
 				continue
 			}
 			if item["role"] == "system" {
@@ -771,6 +787,16 @@ func siwcBody(body []byte) []byte {
 			if tools, ok := item["tools"].([]any); ok && item["type"] == "additional_tools" {
 				item["tools"] = siwcOwnTools(tools)
 			}
+			kept = append(kept, it)
+		}
+		m["input"] = kept
+		if foldedEffort != "" {
+			r, _ := m["reasoning"].(map[string]any)
+			if r == nil {
+				r = map[string]any{}
+				m["reasoning"] = r
+			}
+			r["effort"] = foldedEffort
 		}
 	}
 	// the conversation is named, as on a Codex account: OpenAI keeps a
