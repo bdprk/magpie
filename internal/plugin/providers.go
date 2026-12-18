@@ -1153,6 +1153,10 @@ func keepListedMeanwhile() {
 // another magpie wrote it after at: false when it was written before (this
 // magpie's own list, or an older one its write didn't replace), is missing
 // or can't be read. What it gives is its own to change.
+// ProvidersPath returns the path to plugin-providers.json for cross-process
+// cache freshness checks (#10574).
+func ProvidersPath() string { return providersPath() }
+
 func listedElsewhere(at time.Time) ([]Provider, time.Time, bool) {
 	st, err := os.Stat(providersPath())
 	if err != nil || !st.ModTime().After(at) {
