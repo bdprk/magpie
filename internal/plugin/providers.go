@@ -1351,7 +1351,20 @@ func Cached() []Provider {
 	provMu.Lock()
 	ps := provCache
 	good := provGood
+	keptAt := provKeptAt
 	provMu.Unlock()
+	if ps != nil {
+		if fresh, mod, ok := listedElsewhere(keptAt); ok {
+			provMu.Lock()
+			if provKeptAt.Equal(keptAt) {
+				provCache, provKeptAt = fresh, mod
+				ps = fresh
+			} else {
+				ps = provCache
+			}
+			provMu.Unlock()
+		}
+	}
 	if ps == nil {
 		ps = savedProviders()
 	}

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -75,5 +77,57 @@ func TestCachedReadsSavedProvidersOnce(t *testing.T) {
 	}
 	if got := Cached(); len(got) != 1 || got[0].Name != "P seven" {
 		t.Fatalf("after the file changed Cached = %+v, want the new name", got)
+	}
+}
+
+// #10574: When another process (such as `magpie provider refresh <id>`) writes
+// a newer plugin-providers.json with updated model capabilities (e.g. "pdf"),
+// Cached() picks up the newer file even when provCache is already populated.
+func TestCachedReloadsWhenProvidersFileUpdatedExternally(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	if err := os.MkdirAll(settings.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l, _ := json.Marshal(List{Plugins: []Entry{{Spec: "agy-tui-spec"}}})
+	if err := os.WriteFile(listPath(), l, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	stale := []Provider{{
+		ID:     "agy-tui",
+		Spec:   "agy-tui-spec",
+		Name:   "AGY TUI",
+		Models: []Model{{ID: "gemini-4-carbon", Name: "Gemini 4 Carbon", Inputs: []string{"text", "image"}}},
+	}}
+	UseCached(stale)
+	t.Cleanup(func() { UseCached(nil) })
+
+	if got := Cached(); len(got) != 1 || slices.Contains(got[0].Models[0].Inputs, "pdf") {
+		t.Fatalf("initial Cached = %+v, want inputs without pdf", got)
+	}
+
+	// Simulate an external CLI process writing updated capabilities to disk.
+	updated := []Provider{{
+		ID:     "agy-tui",
+		Spec:   "agy-tui-spec",
+		Name:   "AGY TUI",
+		Models: []Model{{ID: "gemini-4-carbon", Name: "Gemini 4 Carbon", Inputs: []string{"text", "image", "pdf"}}},
+	}}
+	b, _ := json.Marshal(updated)
+	if err := os.WriteFile(providersPath(), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(providersPath(), future, future); err != nil {
+		t.Fatal(err)
+	}
+
+	got := Cached()
+	if len(got) != 1 || !slices.Contains(got[0].Models[0].Inputs, "pdf") {
+		t.Fatalf("after external refresh Cached = %+v, want inputs including pdf", got)
 	}
 }
