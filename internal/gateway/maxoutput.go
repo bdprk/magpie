@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
@@ -405,11 +406,26 @@ const leastOutputCap = 512
 // could hold and that the request asks more than (a refusal often names
 // the ask too: Anthropic's "max_tokens: 200000 > 64000, which is the
 // maximum allowed"). 0 when it names none.
+// errorMessageBytes returns the vendor's error message text when errBody is a
+// JSON error object, keeping sibling fields such as response/request UUIDs out
+// of output-cap parsing (#10545). Falls back to errBody for non-JSON bodies.
+func errorMessageBytes(errBody []byte) []byte {
+	if !gjson.ValidBytes(errBody) {
+		return errBody
+	}
+	for _, path := range []string{"error.message", "0.error.message", "message", "detail"} {
+		if r := gjson.GetBytes(errBody, path); r.Type == gjson.String && r.Str != "" {
+			return []byte(r.Str)
+		}
+	}
+	return errBody
+}
+
 func statedOutputCap(errBody []byte, asked int) int {
 	if asked <= 0 {
 		return 0
 	}
-	w := wordsOf(errBody)
+	w := wordsOf(errorMessageBytes(errBody))
 	least := 0
 	for _, m := range outputCapWords.FindAllIndex(w, -1) {
 		n := leastFigure(w[m[1]:min(len(w), m[1]+outputCapSlack)], asked)

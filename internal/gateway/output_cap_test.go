@@ -132,6 +132,7 @@ func TestStatedOutputCap(t *testing.T) {
 		{"a window beside it", `{"error":{"message":"max_tokens 200000 exceeds the maximum allowed 64000 tokens for this model (context 128000)"}}`, 200000, 64000},
 		{"no figure", `{"error":{"message":"max_tokens must be a positive integer"}}`, 16000, 0},
 		{"the window's own refusal", `{"error":{"message":"This model's maximum context length is 1000000 tokens. However, you requested 1100000 tokens"}}`, 384000, 0},
+		{"Bailian UUID id beside range (#10545)", `{"error":{"code":"invalid_parameter_error","param":null,"message":"Range of max_tokens should be [1, 131072]","type":"invalid_request_error"},"id":"chatcmpl-5e1c0a3f-b742-4d9a-8c6e-1f0b2a9d7e3c"}`, 384000, 131072},
 	} {
 		if got := statedOutputCap([]byte(c.body), c.asked); got != c.want {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
